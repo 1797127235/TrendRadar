@@ -16,6 +16,10 @@ env/
 web_frontend/node_modules/
 # 前端构建产物（Dockerfile.web 会在容器内重新构建；本地开发用 npm run dev）
 web_ui/static/dist/
+# TypeScript 增量编译缓存与产物
+*.tsbuildinfo
+web_frontend/vite.config.d.ts
+web_frontend/vite.config.js
 
 # ───────── 敏感配置 / 本地数据 ─────────
 # 注意：docker/.env 是配置模板（空值，已被 git 追踪），不要忽略它。
