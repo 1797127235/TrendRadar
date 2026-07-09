@@ -772,6 +772,199 @@ async def get_current_config(
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
+# ---------- 关键词管理 ----------
+
+@mcp.tool
+async def list_keywords() -> str:
+    """
+    列出当前所有关注关键词组。
+
+    Returns:
+        JSON 格式的关键词组列表
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].list_keywords)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def add_keyword(
+    group_name: str,
+    words: List[str]
+) -> str:
+    """
+    添加一个关注关键词组。新增的关键词组会追加到 frequency_words.txt 末尾，
+    保留原有内容，下次定时抓取自动生效。
+
+    Args:
+        group_name: 词组名称，将作为词组的显示别名
+        words: 关键词列表，标题包含其中任意一个即匹配
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].add_keyword, group_name=group_name, words=words)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def remove_keyword(group_name: str) -> str:
+    """
+    删除一个关注关键词组（按组别名匹配）。
+
+    Args:
+        group_name: 要删除的词组名称
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].remove_keyword, group_name=group_name)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def add_global_filter(word: str) -> str:
+    """
+    添加一个全局过滤词。包含该词的新闻会被自动排除，不会出现在推送中。
+
+    Args:
+        word: 要全局过滤的词
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].add_global_filter, word=word)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def remove_global_filter(word: str) -> str:
+    """
+    删除一个全局过滤词。
+
+    Args:
+        word: 要删除的全局过滤词
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].remove_global_filter, word=word)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+# ---------- RSS 订阅源管理 ----------
+
+@mcp.tool
+async def list_rss_feeds() -> str:
+    """
+    列出所有 RSS 订阅源及启用状态。
+
+    Returns:
+        JSON 格式的订阅源列表
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].list_rss_feeds)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def add_rss_feed(
+    feed_id: str,
+    name: str,
+    url: str,
+    enabled: bool = True,
+    max_age_days: Optional[int] = None
+) -> str:
+    """
+    新增或更新一个 RSS 订阅源。下次定时抓取自动生效。
+
+    Args:
+        feed_id: 订阅源唯一标识（如 techcrunch）
+        name: 显示名称
+        url: RSS 订阅地址
+        enabled: 是否启用，默认 True
+        max_age_days: 新鲜度天数覆盖（None=继承全局，0=不过滤）
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(
+        tools['config'].add_rss_feed, feed_id=feed_id, name=name, url=url,
+        enabled=enabled, max_age_days=max_age_days
+    )
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def remove_rss_feed(feed_id: str) -> str:
+    """
+    删除一个 RSS 订阅源。
+
+    Args:
+        feed_id: 要删除的订阅源 id
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].remove_rss_feed, feed_id=feed_id)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def toggle_rss_feed(feed_id: str, enabled: bool) -> str:
+    """
+    启用或禁用一个 RSS 订阅源（不删除，仅切换状态）。
+
+    Args:
+        feed_id: 订阅源 id
+        enabled: True 启用 / False 禁用
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].toggle_rss_feed, feed_id=feed_id, enabled=enabled)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+# ---------- 热榜平台管理 ----------
+
+@mcp.tool
+async def list_platforms() -> str:
+    """
+    列出所有热榜平台及启用状态。
+
+    Returns:
+        JSON 格式的平台列表
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].list_platforms)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
+async def toggle_platform(platform_id: str, enabled: bool) -> str:
+    """
+    启用或禁用一个热榜平台（不删除，仅切换状态）。
+
+    Args:
+        platform_id: 平台 id（如 weibo、douyin）
+        enabled: True 启用 / False 禁用
+
+    Returns:
+        JSON 格式的操作结果
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(tools['config'].toggle_platform, platform_id=platform_id, enabled=enabled)
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
 @mcp.tool
 async def get_system_status() -> str:
     """
