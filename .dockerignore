@@ -32,4 +32,12 @@ _image/
 .env.local
 .env.*.local
 version
-index.html
+# 只忽略根目录的 index.html（GitHub Pages 报告），不影响 web_ui/static/dist/index.html
+/index.html
+
+# 前端开发依赖与缓存（构建时容器内重新 npm ci）
+web_frontend/node_modules/
+web_frontend/dist/
+
+# 后端前端产物源（容器内由 Dockerfile.web 自行构建，不复制宿主机已有的产物）
+# 注意：保留 web_ui/static/dist 以便非构建场景使用，这里不禁用

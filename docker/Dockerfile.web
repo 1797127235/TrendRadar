@@ -1,0 +1,57 @@
+# ─────────────────────────────────────────────────────────────
+# Stage 1: 构建前端（Vue3 + Vite）
+# ─────────────────────────────────────────────────────────────
+FROM node:20-slim AS frontend-builder
+
+WORKDIR /frontend
+
+# 先复制 package 元信息，利用 Docker 层缓存
+COPY web_frontend/package.json web_frontend/package-lock.json* ./
+RUN npm ci || npm install
+
+# 复制源码并构建（产物直接输出到 /frontend/../web_ui/static/dist）
+COPY web_frontend/ ./
+# vite.config.ts 里 outDir 指向 ../web_ui/static/dist，但构建目录里没有 web_ui，
+# 因此这里先构到 ./dist，Stage 2 再复制
+RUN npx vite build --outDir dist --emptyOutDir
+
+# ─────────────────────────────────────────────────────────────
+# Stage 2: Python 运行时
+# ─────────────────────────────────────────────────────────────
+FROM python:3.12-slim-bookworm
+
+WORKDIR /app
+
+# 从官方镜像拷贝 uv 二进制
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+# 先安装依赖（利用 Docker 层缓存）
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-install-project --no-dev
+
+# 复制 web_ui 后端 + trendradar 模块（后者被部分 import 复用）
+COPY web_ui/ ./web_ui/
+COPY trendradar/ ./trendradar/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev
+
+# 复制前端构建产物
+COPY --from=frontend-builder /frontend/dist ./web_ui/static/dist
+
+ENV PATH="/app/.venv/bin:$PATH"
+
+# 创建挂载点目录
+RUN mkdir -p /app/config /app/output
+
+ENV PYTHONUNBUFFERED=1 \
+    CONFIG_PATH=/app/config/config.yaml \
+    FREQUENCY_WORDS_PATH=/app/config/frequency_words.txt \
+    OUTPUT_DIR=/app/output
+
+# Web UI 端口（默认 8088，可通过环境变量 WEB_UI_PORT 覆盖）
+ENV WEB_UI_PORT=8088
+EXPOSE 8088
+
+# 启动 Web UI
+CMD sh -c "python -m web_ui.server --host 0.0.0.0 --port ${WEB_UI_PORT}"
