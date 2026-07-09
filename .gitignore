@@ -1,0 +1,36 @@
+# ───────── Python ─────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ───────── 构建产物 / 依赖 ─────────
+# 前端依赖（体积大，容器内/本地按需 npm install）
+web_frontend/node_modules/
+# 前端构建产物（Dockerfile.web 会在容器内重新构建；本地开发用 npm run dev）
+web_ui/static/dist/
+
+# ───────── 敏感配置 / 本地数据 ─────────
+# 注意：docker/.env 是配置模板（空值，已被 git 追踪），不要忽略它。
+# 用户填入真实密码后，本地改动不会被提交（除非主动 git add）。
+config/*.bak
+output/
+
+# ───────── 编辑器 / IDE / 系统 ─────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ───────── ZCode / 其他 ─────────
+.zcode/
