@@ -64,7 +64,7 @@ services:
       - "${MCP_HOST:-127.0.0.1}:${MCP_PORT:-3333}:3333"
 
     volumes:
-      - ../config:/app/config:ro
+      - ../config:/app/config           # 可写挂载（MCP 配置管理工具需要写配置）
       - ../output:/app/output
 
     environment:
