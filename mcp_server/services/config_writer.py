@@ -26,7 +26,44 @@ from typing import Any, Callable, List, Optional
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from ..utils.errors import ConfigurationError, FileParseError
+from ..utils.errors import ConfigurationError, FileParseError, InvalidParameterError
+
+# frequency_words.txt 的保留区域标记（禁止作为普通词/组名，避免语义注入）
+_RESERVED_SECTIONS = {"GLOBAL_FILTER", "WORD_GROUPS"}
+
+
+def _validate_single_line(value: str, field_name: str) -> str:
+    """校验并清洗 frequency_words.txt 的输入（词组名 / 关键词 / 过滤词）。
+
+    安全要求：
+        - 禁止换行符（否则可注入新的行，伪造区域标记破坏文件语义）——
+          这是最关键的防线，任何含换行的输入直接拒绝，因为合法的词/组名本就是单行
+        - 禁止包含区域标记形态（[GLOBAL_FILTER] / [WORD_GROUPS]）
+        - 去除首尾空白
+
+    返回清洗后的单行字符串；非法则抛 InvalidParameterError。
+    """
+    if value is None:
+        raise InvalidParameterError(f"{field_name} 不能为空")
+    raw = str(value)
+    # 第一步：任何换行符都直接拒绝（含 \n \r）——这是注入的核心载体
+    if "\n" in raw or "\r" in raw:
+        raise InvalidParameterError(
+            f"{field_name} 不能包含换行符",
+            suggestion="词组名 / 关键词 / 过滤词必须是单行文本"
+        )
+    cleaned = raw.strip()
+    if not cleaned:
+        raise InvalidParameterError(f"{field_name} 不能为空")
+    # 第二步：检测区域标记注入（[GLOBAL_FILTER] / [WORD_GROUPS] 等保留标记）
+    if cleaned.startswith("[") and cleaned.endswith("]"):
+        inner = cleaned[1:-1].strip().upper()
+        if inner in _RESERVED_SECTIONS:
+            raise InvalidParameterError(
+                f"{field_name} 不能包含保留标记 [{inner}]",
+                suggestion="请使用普通文本，不要使用方括号包裹的区域标记"
+            )
+    return cleaned
 
 # 进程级写锁：MCP 是单进程多协程，同一份配置文件的读改写必须串行。
 _write_lock = threading.RLock()
@@ -239,26 +276,41 @@ class ConfigWriter:
             [group_name]
             word1
             word2
+
+        安全：对 group_name / words 做单行校验，禁止换行与区域标记注入。
+        幂等：若已存在同名词组，则更新其词而非重复添加。
         """
-        if not group_name.strip():
-            raise ConfigurationError("词组名不能为空")
-        words = [w.strip() for w in words if w and w.strip()]
-        if not words:
-            raise ConfigurationError("词组至少需要一个关键词")
+        # 安全校验：词组名不能含换行 / 区域标记
+        clean_name = _validate_single_line(group_name, "词组名")
+        # 安全校验 + 清洗每个词
+        clean_words = [_validate_single_line(w, "关键词") for w in (words or [])]
+        if not clean_words:
+            raise InvalidParameterError("词组至少需要一个关键词")
 
         with _write_lock:
             lines = self._read_freq_lines()
-            # 拼新词组
-            block = [f"[{group_name.strip()}]"]
-            block.extend(words)
-            # 与前面用空行分隔
+            # 幂等检查：若已存在同名词组，更新它而非重复添加
+            existing_idx = _find_group_block_range(lines, clean_name)
+            if existing_idx is not None:
+                start, end = existing_idx
+                # 用新词组替换旧块体（保留 [别名] 行，替换其下词行）
+                new_block = [f"[{clean_name}]"] + clean_words
+                lines = lines[:start] + new_block + lines[end:]
+                content = "\n".join(lines) + "\n"
+                _atomic_write_text(self.freq_path, content)
+                _touch(self.freq_path)
+                return {"action": "updated", "group": clean_name, "words": clean_words}
+
+            # 新增：与前面用空行分隔
+            block = [f"[{clean_name}]"]
+            block.extend(clean_words)
             if lines and lines[-1].strip() != "":
                 lines.append("")
             lines.extend(block)
             content = "\n".join(lines) + "\n"
             _atomic_write_text(self.freq_path, content)
             _touch(self.freq_path)
-        return {"action": "added", "group": group_name, "words": words}
+        return {"action": "added", "group": clean_name, "words": clean_words}
 
     def remove_word_group(self, group_name: str) -> dict:
         """删除一个词组块。
@@ -267,7 +319,10 @@ class ConfigWriter:
             1. 块首行是 ``[别名]`` 且别名 == group_name
             2. 块首词 == group_name（无别名的单行组）
         找不到抛 ConfigurationError，不误删。
+
+        安全：对 group_name 做单行校验，禁止换行注入。
         """
+        group_name = _validate_single_line(group_name, "词组名")
         with _write_lock:
             lines = self._read_freq_lines()
             # 把行分成"块"（空行分隔），记录每块在 lines 里的起止索引
@@ -307,9 +362,8 @@ class ConfigWriter:
 
     def add_global_filter(self, word: str) -> dict:
         """在 [GLOBAL_FILTER] 区追加一个全局过滤词。"""
-        word = word.strip()
-        if not word:
-            raise ConfigurationError("过滤词不能为空")
+        # 安全校验：过滤词不能含换行 / 区域标记
+        word = _validate_single_line(word, "过滤词")
         with _write_lock:
             lines = self._read_freq_lines()
             # 找 [GLOBAL_FILTER] 标记位置
@@ -337,7 +391,7 @@ class ConfigWriter:
 
     def remove_global_filter(self, word: str) -> dict:
         """从 [GLOBAL_FILTER] 区删除一个全局过滤词。"""
-        word = word.strip()
+        word = _validate_single_line(word, "过滤词")
         with _write_lock:
             lines = self._read_freq_lines()
             removed = False
@@ -406,6 +460,47 @@ def _block_matches(block: List[str], name: str) -> bool:
             return stripped[1:-1].strip() == name
         return stripped == name
     return False
+
+
+def _find_group_block_range(lines: List[str], name: str) -> Optional[tuple]:
+    """在整份 frequency_words.txt 行里查找名为 name 的词组块，返回 (start, end) 行索引。
+
+    end 是排他的（即块占 lines[start:end]）。找不到返回 None。
+    只在 [WORD_GROUPS] 区域内查找（避免命中 [GLOBAL_FILTER] 区的同名内容）。
+    """
+    in_word_groups = False
+    i = 0
+    n = len(lines)
+    while i < n:
+        stripped = lines[i].strip()
+        # 区域标记切换
+        if stripped.startswith("[") and stripped.endswith("]"):
+            inner = stripped[1:-1].strip().upper()
+            if inner == "WORD_GROUPS":
+                in_word_groups = True
+                i += 1
+                continue
+            if inner == "GLOBAL_FILTER":
+                in_word_groups = False
+        # 只在 WORD_GROUPS 区域内找词组块
+        if in_word_groups and stripped != "":
+            # 收集一个块
+            block_start = i
+            while i < n and lines[i].strip() != "":
+                # 遇到下一个区域标记则停止（区域标记不属于词组块）
+                s = lines[i].strip()
+                if s.startswith("[") and s.endswith("]") and s[1:-1].strip().upper() in _RESERVED_SECTIONS:
+                    break
+                i += 1
+            block = lines[block_start:i]
+            if _block_matches(block, name):
+                return (block_start, i)
+            # 跳过块后空行
+            while i < n and lines[i].strip() == "":
+                i += 1
+        else:
+            i += 1
+    return None
 
 
 # ---------------------------------------------------------------------------
