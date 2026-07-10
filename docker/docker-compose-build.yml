@@ -64,8 +64,9 @@ services:
     container_name: trendradar-mcp
     restart: unless-stopped
 
-    ports:
-      - "${MCP_HOST:-127.0.0.1}:${MCP_PORT:-3333}:3333"
+    # 不直接暴露到宿主机，通过 nginx 反向代理访问
+    expose:
+      - "3333"
 
     volumes:
       - ../config:/app/config           # 可写挂载（MCP 配置管理工具需要写配置）
@@ -82,8 +83,9 @@ services:
     container_name: trendradar-web
     restart: unless-stopped
 
-    ports:
-      - "${WEB_UI_HOST:-127.0.0.1}:${WEB_UI_PORT:-8088}:8088"
+    # 不直接暴露到宿主机，通过 nginx 反向代理访问
+    expose:
+      - "8088"
 
     volumes:
       - ../config:/app/config           # 可写挂载（Web UI 要修改配置）
@@ -94,3 +96,30 @@ services:
       - WEB_UI_PORT=${WEB_UI_PORT:-8088}
       - WEB_UI_PASSWORD=${WEB_UI_PASSWORD:-}
       - WEB_UI_JWT_SECRET=${WEB_UI_JWT_SECRET:-}
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: trendradar-caddy
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    depends_on:
+      - trendradar-web
+      - trendradar-mcp
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -7,6 +7,7 @@ TrendRadar MCP Server - FastMCP 2.0 实现
 
 import asyncio
 import json
+import sys
 from typing import List, Optional, Dict, Union
 
 from fastmcp import FastMCP
@@ -15,6 +16,7 @@ from .tools.data_query import DataQueryTools
 from .tools.analytics import AnalyticsTools
 from .tools.search_tools import SearchTools
 from .tools.config_mgmt import ConfigManagementTools
+from .tools.feed_discovery import FeedDiscoveryTools
 from .tools.system import SystemManagementTools
 from .tools.storage_sync import StorageSyncTools
 from .tools.article_reader import ArticleReaderTools
@@ -37,6 +39,7 @@ def _get_tools(project_root: Optional[str] = None):
         _tools_instances['analytics'] = AnalyticsTools(project_root)
         _tools_instances['search'] = SearchTools(project_root)
         _tools_instances['config'] = ConfigManagementTools(project_root)
+        _tools_instances['discovery'] = FeedDiscoveryTools(project_root)
         _tools_instances['system'] = SystemManagementTools(project_root)
         _tools_instances['storage'] = StorageSyncTools(project_root)
         _tools_instances['article'] = ArticleReaderTools(project_root)
@@ -859,6 +862,45 @@ async def remove_global_filter(word: str) -> str:
 # ---------- RSS 订阅源管理 ----------
 
 @mcp.tool
+async def discover_feed(
+    source: str,
+    auto_add: bool = False,
+    feed_name: Optional[str] = None,
+    feed_id: Optional[str] = None,
+) -> str:
+    """
+    根据网站 URL 或自然语言描述自动发现 RSS/RSSHub 订阅源。
+
+    支持两种方式：
+    1. 传入网站 URL：自动解析页面中的 <link rel="alternate"> RSS 地址，并匹配已知 RSSHub 路由
+    2. 传入自然语言：如 "bilibili用户208259"、"twitter user DIYgod"、"36氪快讯"
+
+    Args:
+        source: 网站 URL 或自然语言描述
+        auto_add: 是否自动将第一个高置信度结果添加到 TrendRadar，默认 False
+        feed_name: auto_add=True 时使用的显示名称（可选，默认使用发现结果中的名称）
+        feed_id: auto_add=True 时使用的订阅源 ID（可选，默认自动生成）
+
+    Returns:
+        JSON 格式的发现结果，包含候选订阅源列表
+
+    Examples:
+        - discover_feed("https://space.bilibili.com/208259/video")
+        - discover_feed("twitter user DIYgod", auto_add=True, feed_name="Twitter DIYgod")
+        - discover_feed("36kr")
+    """
+    tools = _get_tools()
+    result = await asyncio.to_thread(
+        tools['discovery'].discover_feed,
+        source=source,
+        auto_add=auto_add,
+        feed_name=feed_name,
+        feed_id=feed_id,
+    )
+    return json.dumps(result, ensure_ascii=False, indent=2)
+
+
+@mcp.tool
 async def list_rss_feeds() -> str:
     """
     列出所有 RSS 订阅源及启用状态。
@@ -1325,73 +1367,74 @@ def run_server(
     # 初始化工具实例
     _get_tools(project_root)
 
-    # 打印启动信息
-    print()
-    print("=" * 60)
-    print("  TrendRadar MCP Server - FastMCP 2.0")
-    print("=" * 60)
-    print(f"  传输模式: {transport.upper()}")
+    # 打印启动信息（stdio 模式下输出到 stderr，避免破坏 stdout 的 JSON-RPC 流）
+    out = sys.stderr if transport == 'stdio' else sys.stdout
+    print(file=out)
+    print("=" * 60, file=out)
+    print("  TrendRadar MCP Server - FastMCP 2.0", file=out)
+    print("=" * 60, file=out)
+    print(f"  传输模式: {transport.upper()}", file=out)
 
     if transport == 'stdio':
-        print("  协议: MCP over stdio (标准输入输出)")
-        print("  说明: 通过标准输入输出与 MCP 客户端通信")
+        print("  协议: MCP over stdio (标准输入输出)", file=out)
+        print("  说明: 通过标准输入输出与 MCP 客户端通信", file=out)
     elif transport == 'http':
-        print(f"  协议: MCP over HTTP (生产环境)")
-        print(f"  服务器监听: {host}:{port}")
+        print(f"  协议: MCP over HTTP (生产环境)", file=out)
+        print(f"  服务器监听: {host}:{port}", file=out)
 
     if project_root:
-        print(f"  项目目录: {project_root}")
+        print(f"  项目目录: {project_root}", file=out)
     else:
-        print("  项目目录: 当前目录")
+        print("  项目目录: 当前目录", file=out)
 
-    print()
-    print("  已注册的工具:")
-    print("    === 日期解析工具（推荐优先调用）===")
-    print("    0. resolve_date_range       - 解析自然语言日期为标准格式")
-    print()
-    print("    === 基础数据查询（P0核心）===")
-    print("    1. get_latest_news        - 获取最新新闻")
-    print("    2. get_news_by_date       - 按日期查询新闻（支持自然语言）")
-    print("    3. get_trending_topics    - 获取趋势话题（支持自动提取）")
-    print()
-    print("    === RSS 数据查询 ===")
-    print("    4. get_latest_rss         - 获取最新 RSS 订阅数据")
-    print("    5. search_rss             - 搜索 RSS 数据")
-    print("    6. get_rss_feeds_status   - 获取 RSS 源状态")
-    print()
-    print("    === 智能检索工具 ===")
-    print("    7. search_news            - 统一新闻搜索（关键词/模糊/实体）")
-    print("    8. find_related_news      - 相关新闻查找（支持历史数据）")
-    print()
-    print("    === 高级数据分析 ===")
-    print("    9. analyze_topic_trend      - 统一话题趋势分析（热度/生命周期/爆火/预测）")
-    print("    10. analyze_data_insights   - 统一数据洞察分析（平台对比/活跃度/关键词共现）")
-    print("    11. analyze_sentiment       - 情感倾向分析")
-    print("    12. aggregate_news          - 跨平台新闻聚合去重")
-    print("    13. compare_periods         - 时期对比分析（周环比/月环比）")
-    print("    14. generate_summary_report - 每日/每周摘要生成")
-    print()
-    print("    === 配置与系统管理 ===")
-    print("    15. get_current_config      - 获取当前系统配置")
-    print("    16. get_system_status       - 获取系统运行状态")
-    print("    17. check_version           - 检查版本更新（对比本地与远程版本）")
-    print("    18. trigger_crawl           - 手动触发爬取任务")
-    print()
-    print("    === 存储同步工具 ===")
-    print("    19. sync_from_remote        - 从远程存储拉取数据到本地")
-    print("    20. get_storage_status      - 获取存储配置和状态")
-    print("    21. list_available_dates    - 列出本地/远程可用日期")
-    print()
-    print("    === 文章内容读取 ===")
-    print("    22. read_article            - 读取单篇文章内容（Markdown格式）")
-    print("    23. read_articles_batch     - 批量读取多篇文章（自动限速）")
-    print()
-    print("    === 通知推送工具 ===")
-    print("    24. get_channel_format_guide  - 获取渠道格式化策略指南（提示词）")
-    print("    25. get_notification_channels - 获取已配置的通知渠道状态")
-    print("    26. send_notification         - 向通知渠道发送消息（自动适配格式）")
-    print("=" * 60)
-    print()
+    print(file=out)
+    print("  已注册的工具:", file=out)
+    print("    === 日期解析工具（推荐优先调用）===", file=out)
+    print("    0. resolve_date_range       - 解析自然语言日期为标准格式", file=out)
+    print(file=out)
+    print("    === 基础数据查询（P0核心）===", file=out)
+    print("    1. get_latest_news        - 获取最新新闻", file=out)
+    print("    2. get_news_by_date       - 按日期查询新闻（支持自然语言）", file=out)
+    print("    3. get_trending_topics    - 获取趋势话题（支持自动提取）", file=out)
+    print(file=out)
+    print("    === RSS 数据查询 ===", file=out)
+    print("    4. get_latest_rss         - 获取最新 RSS 订阅数据", file=out)
+    print("    5. search_rss             - 搜索 RSS 数据", file=out)
+    print("    6. get_rss_feeds_status   - 获取 RSS 源状态", file=out)
+    print(file=out)
+    print("    === 智能检索工具 ===", file=out)
+    print("    7. search_news            - 统一新闻搜索（关键词/模糊/实体）", file=out)
+    print("    8. find_related_news      - 相关新闻查找（支持历史数据）", file=out)
+    print(file=out)
+    print("    === 高级数据分析 ===", file=out)
+    print("    9. analyze_topic_trend      - 统一话题趋势分析（热度/生命周期/爆火/预测）", file=out)
+    print("    10. analyze_data_insights   - 统一数据洞察分析（平台对比/活跃度/关键词共现）", file=out)
+    print("    11. analyze_sentiment       - 情感倾向分析", file=out)
+    print("    12. aggregate_news          - 跨平台新闻聚合去重", file=out)
+    print("    13. compare_periods         - 时期对比分析（周环比/月环比）", file=out)
+    print("    14. generate_summary_report - 每日/每周摘要生成", file=out)
+    print(file=out)
+    print("    === 配置与系统管理 ===", file=out)
+    print("    15. get_current_config      - 获取当前系统配置", file=out)
+    print("    16. get_system_status       - 获取系统运行状态", file=out)
+    print("    17. check_version           - 检查版本更新（对比本地与远程版本）", file=out)
+    print("    18. trigger_crawl           - 手动触发爬取任务", file=out)
+    print(file=out)
+    print("    === 存储同步工具 ===", file=out)
+    print("    19. sync_from_remote        - 从远程存储拉取数据到本地", file=out)
+    print("    20. get_storage_status      - 获取存储配置和状态", file=out)
+    print("    21. list_available_dates    - 列出本地/远程可用日期", file=out)
+    print(file=out)
+    print("    === 文章内容读取 ===", file=out)
+    print("    22. read_article            - 读取单篇文章内容（Markdown格式）", file=out)
+    print("    23. read_articles_batch     - 批量读取多篇文章（自动限速）", file=out)
+    print(file=out)
+    print("    === 通知推送工具 ===", file=out)
+    print("    24. get_channel_format_guide  - 获取渠道格式化策略指南（提示词）", file=out)
+    print("    25. get_notification_channels - 获取已配置的通知渠道状态", file=out)
+    print("    26. send_notification         - 向通知渠道发送消息（自动适配格式）", file=out)
+    print("=" * 60, file=out)
+    print(file=out)
 
     # 根据传输模式运行服务器
     if transport == 'stdio':
@@ -1404,6 +1447,12 @@ def run_server(
             port=port,
             path='/mcp'  # HTTP 端点路径
         )
+    elif transport == 'sse':
+        # SSE 模式（兼容 Cherry Studio 等标准 MCP 客户端）
+        import uvicorn
+        from fastmcp.server.http import create_sse_app
+        app = create_sse_app(mcp, message_path='/message', sse_path='/sse')
+        uvicorn.run(app, host=host, port=port)
     else:
         raise ValueError(f"不支持的传输模式: {transport}")
 
@@ -1420,9 +1469,9 @@ if __name__ == '__main__':
     )
     parser.add_argument(
         '--transport',
-        choices=['stdio', 'http'],
+        choices=['stdio', 'http', 'sse'],
         default='stdio',
-        help='传输模式：stdio (默认) 或 http (生产环境)'
+        help='传输模式：stdio (默认)、http 或 sse (兼容 Cherry Studio 等客户端)'
     )
     parser.add_argument(
         '--host',

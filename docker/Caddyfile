@@ -1,0 +1,16 @@
+trendradar.ideotrack.cc.cd {
+	tls /etc/caddy/certs/cloudflare-origin.crt /etc/caddy/certs/cloudflare-origin.key
+	reverse_proxy /sse* trendradar-mcp:3333
+	reverse_proxy /message* trendradar-mcp:3333
+	reverse_proxy trendradar-web:8088
+}
+
+deeptutor.ideotrack.cc.cd {
+	tls /etc/caddy/certs/cloudflare-origin.crt /etc/caddy/certs/cloudflare-origin.key
+	reverse_proxy deeptutor:3782
+}
+
+panel.antest.cc.cd {
+	tls /etc/caddy/certs/antest-origin.crt /etc/caddy/certs/antest-origin.key
+	reverse_proxy host.docker.internal:8090
+}

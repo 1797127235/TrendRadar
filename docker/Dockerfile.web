@@ -28,13 +28,13 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 # 先安装依赖（利用 Docker 层缓存）
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-install-project --no-dev
+    uv sync --no-install-project --no-dev
 
 # 复制 web_ui 后端 + trendradar 模块（后者被部分 import 复用）
 COPY web_ui/ ./web_ui/
 COPY trendradar/ ./trendradar/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev
+    uv sync --no-dev
 
 # 复制前端构建产物
 COPY --from=frontend-builder /frontend/dist ./web_ui/static/dist
